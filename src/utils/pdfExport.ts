@@ -120,12 +120,74 @@ function getGraphemes(text: string): Array<{ segment: string; index: number }> {
   return result;
 }
 
+let colorNormCtx: CanvasRenderingContext2D | null = null;
+
+function normalizeCssColor(raw?: string | null): string {
+  if (!raw || raw === 'rgba(0, 0, 0, 0)' || raw === 'transparent') {
+    return '#1c1917';
+  }
+  const trimmed = raw.trim();
+  if (/^#[0-9a-f]{6}$/i.test(trimmed)) return trimmed;
+  if (typeof document === 'undefined') return trimmed;
+  try {
+    if (!colorNormCtx) {
+      const c = document.createElement('canvas');
+      c.width = 1;
+      c.height = 1;
+      colorNormCtx = c.getContext('2d');
+    }
+    if (colorNormCtx) {
+      colorNormCtx.fillStyle = '#010203';
+      colorNormCtx.fillStyle = trimmed;
+      const parsed = colorNormCtx.fillStyle;
+      if (parsed && parsed !== '#010203') {
+        return parsed;
+      }
+      // Verify if input actually meant #010203
+      colorNormCtx.fillStyle = '#040506';
+      colorNormCtx.fillStyle = trimmed;
+      if (colorNormCtx.fillStyle === '#010203') {
+        return '#010203';
+      }
+    }
+  } catch {
+    // fallback to raw color
+  }
+  return trimmed;
+}
+
 function getNormalizedColor(cs: CSSStyleDeclaration): string {
   const c = cs.color;
   if (!c || c === 'rgba(0, 0, 0, 0)' || c === 'transparent') {
     return '#1c1917';
   }
-  return c;
+  return normalizeCssColor(c);
+}
+
+function syncDescendantTextColors(liveRoot: HTMLElement, cloneRoot: HTMLElement) {
+  const selector = 'span, font, b, strong, i, em, u, s, ruby, rb, p, div';
+  const liveNodes = Array.from(liveRoot.querySelectorAll(selector)) as HTMLElement[];
+  const cloneNodes = Array.from(cloneRoot.querySelectorAll(selector)) as HTMLElement[];
+  const len = Math.min(liveNodes.length, cloneNodes.length);
+
+  for (let i = 0; i < len; i++) {
+    const ln = liveNodes[i];
+    const cn = cloneNodes[i];
+    if (!ln || !cn || ln.tagName !== cn.tagName) continue;
+    if (cn.tagName === 'RT' || cn.tagName === 'RP') continue;
+
+    if (cn.tagName === 'FONT' && cn.hasAttribute('color')) {
+      const fontColor = cn.getAttribute('color');
+      cn.removeAttribute('color');
+      if (fontColor) {
+        cn.style.color = normalizeCssColor(fontColor);
+      }
+    }
+
+    const lcs = window.getComputedStyle(ln);
+    const resolved = getNormalizedColor(lcs);
+    cn.style.color = resolved;
+  }
 }
 
 /**
@@ -895,6 +957,7 @@ export async function exportDocumentToPdf(
                   if (cs.textAlign) cloneBlock.style.textAlign = cs.textAlign;
                   cloneBlock.style.visibility = 'visible';
                   cloneBlock.style.opacity = '1';
+                  syncDescendantTextColors(liveBlock, cloneBlock);
                 }
               }
             }
@@ -929,6 +992,7 @@ export async function exportDocumentToPdf(
                 if (cs.letterSpacing) cc.style.letterSpacing = cs.letterSpacing;
                 cc.style.color = getNormalizedColor(cs);
                 if (cs.textAlign) cc.style.textAlign = cs.textAlign;
+                syncDescendantTextColors(lc, cc);
               }
             }
 
