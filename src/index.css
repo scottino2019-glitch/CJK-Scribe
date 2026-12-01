@@ -280,17 +280,17 @@ rt {
     width: 100% !important;
     max-width: 100% !important;
     min-width: 0 !important;
-    min-height: 0 !important;
-    height: auto !important;
-    max-height: none !important;
+    min-height: var(--cjk-print-height, 297mm) !important;
+    height: var(--cjk-print-height, 297mm) !important;
+    max-height: var(--cjk-print-height, 297mm) !important;
     box-shadow: none !important;
     border: none !important;
     border-radius: 0 !important;
     outline: none !important;
     margin: 0 !important;
-    overflow: visible !important;
-    page-break-inside: auto !important;
-    break-inside: auto !important;
+    overflow: hidden !important;
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
   }
@@ -299,11 +299,8 @@ rt {
     min-height: 0 !important;
   }
 
-  .print-page[data-writing-mode="vertical-rl"] {
-    min-height: calc(var(--cjk-print-height, 297mm) - 4mm) !important;
-  }
-
   .print-page[data-writing-mode="vertical-rl"] [data-page-flow-canvas="true"] {
+    height: 100% !important;
     max-height: calc(var(--cjk-print-height, 297mm) - var(--cjk-print-margin-y, 40mm) - 24mm) !important;
   }
 

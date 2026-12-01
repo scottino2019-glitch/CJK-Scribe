@@ -51,12 +51,15 @@ import {
   inspectDominantItemStyle,
   SelectionStyleState,
 } from '../utils/textFormatting';
+import { computePageStats } from '../utils/pagination';
 
 interface DocumentPaperProps {
   document: CJKDocument;
   activeBlockId: string | null;
   activePageId?: string | null;
   selectionStyle?: SelectionStyleState | null;
+  pageFillMap?: Record<string, number>;
+  onToggleAutoPaginate?: () => void;
   onSelectBlock: (blockId: string, pageId?: string) => void;
   onSelectPage?: (pageId: string) => void;
   onUpdateBlock: (
@@ -90,6 +93,8 @@ export const DocumentPaper: React.FC<DocumentPaperProps> = ({
   activeBlockId,
   activePageId,
   selectionStyle,
+  pageFillMap,
+  onToggleAutoPaginate,
   onSelectBlock,
   onSelectPage,
   onUpdateBlock,
@@ -675,7 +680,11 @@ export const DocumentPaper: React.FC<DocumentPaperProps> = ({
       case 'seal-group':
         return (
           <div
-            className="py-2.5 flex items-center justify-end gap-3 flex-wrap"
+            className={
+              isVertical
+                ? 'py-2 px-1.5 flex flex-col items-center justify-end gap-2.5'
+                : 'py-2.5 flex items-center justify-end gap-3 flex-wrap'
+            }
             style={{ writingMode: 'horizontal-tb' }}
           >
             {block.seals && block.seals.length > 0 ? (
@@ -980,7 +989,11 @@ export const DocumentPaper: React.FC<DocumentPaperProps> = ({
             {/* List items */}
             <div className="space-y-1.5 pl-1">
               {listData.items.map((item, idx) => {
-                const marker = renderListMarker(currentStyle, idx, item.checked);
+                const marker = renderListMarker(
+                  currentStyle,
+                  (listData.startIndex || 0) + idx,
+                  item.checked
+                );
                 const isCheckable = currentStyle === 'checkbox';
                 const dominant = inspectDominantItemStyle(item.text);
                 const markerFontSize = dominant.fontSize || listFontSize;
@@ -2025,11 +2038,80 @@ export const DocumentPaper: React.FC<DocumentPaperProps> = ({
           }
         };
 
+        const stats = computePageStats(doc, page, pageFillMap?.[page.id]);
+        const fillClamped = Math.min(100, Math.max(0, stats.fillPercent));
+        const fillBarColor =
+          stats.fillPercent >= 100
+            ? 'bg-red-500'
+            : stats.fillPercent >= 82
+            ? 'bg-amber-600'
+            : 'bg-emerald-600';
+
         return (
           <div
             key={page.id}
-            className="print-page-wrapper w-full flex justify-center overflow-x-auto pb-4"
+            className="print-page-wrapper w-full flex flex-col items-center overflow-x-auto pb-4"
           >
+            {/* Page Character Counter & Auto-Pagination Status Strip */}
+            <div
+              className="no-print flex items-center justify-between gap-3 px-3 py-1.5 mb-1.5 bg-white/90 border border-stone-200/90 rounded-lg shadow-2xs text-[11px] text-stone-600 shrink-0"
+              style={{ width: `${pageDim.width}px`, maxWidth: '100%' }}
+            >
+              <div className="flex items-center gap-2 font-medium">
+                <span className="font-bold text-stone-800">
+                  Foglio {pageIdx + 1} / {doc.pages.length}
+                </span>
+                <span className="text-stone-300">·</span>
+                <span className="font-mono text-stone-700" title="Caratteri presenti nella pagina rispetto alla capienza stimata">
+                  {stats.charCount} / {stats.isGridExact ? '' : '~'}
+                  {stats.maxChars} car.
+                </span>
+                <span className="hidden sm:inline text-stone-400">
+                  ({stats.unitsPerPage} {isVertical ? 'colonne' : 'righe'} × ~{stats.charsPerUnit} car.)
+                </span>
+              </div>
+
+              <div className="flex items-center gap-2.5">
+                <div className="flex items-center gap-1.5" title="Spazio occupato sul foglio">
+                  <div className="w-20 h-1.5 bg-stone-200 rounded-full overflow-hidden">
+                    <div
+                      className={`h-full transition-all duration-200 ${fillBarColor}`}
+                      style={{ width: `${fillClamped}%` }}
+                    />
+                  </div>
+                  <span
+                    className={`font-mono font-bold ${
+                      stats.fillPercent >= 100
+                        ? 'text-red-600'
+                        : stats.fillPercent >= 82
+                        ? 'text-amber-700'
+                        : 'text-emerald-700'
+                    }`}
+                  >
+                    {stats.fillPercent}%
+                  </span>
+                </div>
+
+                {onToggleAutoPaginate && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onToggleAutoPaginate();
+                    }}
+                    className={`px-2 py-0.5 rounded border text-[10px] font-semibold transition-colors ${
+                      doc.autoPaginate !== false
+                        ? 'bg-amber-50 border-amber-300 text-amber-900 hover:bg-amber-100'
+                        : 'bg-stone-100 border-stone-300 text-stone-600 hover:bg-stone-200'
+                    }`}
+                    title="Attiva o disattiva il cambio pagina automatico al raggiungimento del limite"
+                  >
+                    {doc.autoPaginate !== false ? 'Cambio Pagina Auto: ON' : 'Cambio Pagina: Manuale'}
+                  </button>
+                )}
+              </div>
+            </div>
+
             <div
               id={pageElId}
               data-writing-mode={doc.writingMode}
@@ -2040,6 +2122,7 @@ export const DocumentPaper: React.FC<DocumentPaperProps> = ({
               style={{
                 width: `${pageDim.width}px`,
                 maxWidth: `${pageDim.width}px`,
+                height: `${pageDim.minHeight}px`,
                 minHeight: `${pageDim.minHeight}px`,
                 backgroundColor: paperBgHex,
                 padding: `${doc.marginMm}mm`,
@@ -2106,7 +2189,7 @@ export const DocumentPaper: React.FC<DocumentPaperProps> = ({
 
               {/* Main Content Area & Synced Grid Pattern */}
               <div
-                className="print-page-inner relative flex-1 w-full min-h-[500px] flex flex-col"
+                className="print-page-inner relative flex-1 w-full min-h-0 flex flex-col"
                 onClick={handlePageAreaClick}
               >
                 {/* Grid / Ruled Lines Overlay strictly bounded within the content container */}
@@ -2151,9 +2234,9 @@ export const DocumentPaper: React.FC<DocumentPaperProps> = ({
                 <div
                   dir="ltr"
                   data-page-flow-canvas="true"
-                  className={`relative z-10 w-full flex-1 ${
+                  className={`relative z-10 w-full flex-1 min-h-0 ${
                     isVertical
-                      ? 'vertical-writing-upright'
+                      ? 'vertical-writing-upright h-full'
                       : 'horizontal-writing'
                   }`}
                 >
@@ -2190,9 +2273,13 @@ export const DocumentPaper: React.FC<DocumentPaperProps> = ({
                           isGrid
                             ? isVertical && !isHorizontalInsetBlock
                               ? 'inline-block align-top m-0 p-0'
+                              : isVertical && block.type === 'seal-group'
+                              ? 'inline-block align-bottom m-0 p-0'
                               : 'block m-0 p-0'
                             : isVertical && !isHorizontalInsetBlock
                             ? 'inline-block align-top my-0 px-0'
+                            : isVertical && block.type === 'seal-group'
+                            ? 'inline-block align-bottom my-0 px-0'
                             : 'my-1 py-0.5'
                         }`}
                       >

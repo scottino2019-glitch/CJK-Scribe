@@ -45,6 +45,11 @@ import {
   stripInlineStyleFromHtml,
   insertTextAtSelection,
 } from './utils/textFormatting';
+import {
+  paginateDocumentWithDom,
+  captureCaretLocation,
+  restoreCaretLocation,
+} from './utils/pagination';
 import { SlidersHorizontal, Eye, Save, RotateCcw, HelpCircle, Sparkles } from 'lucide-react';
 
 const STORAGE_KEY = 'cjk_scribe_saved_doc';
@@ -75,6 +80,7 @@ export default function App() {
   const [activePageId, setActivePageId] = useState<string | null>(null);
   const [addBlockTargetPageId, setAddBlockTargetPageId] = useState<string | null>(null);
   const [selectionStyle, setSelectionStyle] = useState<SelectionStyleState | null>(null);
+  const [pageFillMap, setPageFillMap] = useState<Record<string, number>>({});
 
   // History Stacks for Undo & Redo
   const [history, setHistory] = useState<CJKDocument[]>([]);
@@ -203,6 +209,55 @@ export default function App() {
     }
   }, [doc]);
 
+  // Automatic real-time pagination, character-limit detection & caret preservation
+  const runPaginationPass = (forceApply = false) => {
+    if (document.querySelector('[data-composing="true"]')) return;
+    const caretLoc = captureCaretLocation(doc);
+    const result = paginateDocumentWithDom(doc);
+
+    setPageFillMap((prev) => {
+      const prevKeys = Object.keys(prev);
+      const nextKeys = Object.keys(result.pageFillMap);
+      if (
+        prevKeys.length === nextKeys.length &&
+        nextKeys.every((k) => prev[k] === result.pageFillMap[k])
+      ) {
+        return prev;
+      }
+      return result.pageFillMap;
+    });
+
+    if ((doc.autoPaginate !== false || forceApply) && result.changed) {
+      setDoc(result.doc);
+      if (caretLoc) {
+        const restored = restoreCaretLocation(caretLoc, result.doc);
+        if (restored) {
+          setActiveBlockId(restored.blockId);
+          setActivePageId(restored.pageId);
+        }
+      }
+    }
+  };
+
+  useEffect(() => {
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      const execute = () => {
+        if (!cancelled) runPaginationPass(false);
+      };
+      if (document.fonts && document.fonts.status !== 'loaded') {
+        document.fonts.ready.then(execute).catch(execute);
+      } else {
+        execute();
+      }
+    }, 75);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [doc]);
+
   // Find active block
   const getActiveBlock = (): DocumentBlock | undefined => {
     if (!activeBlockId) return undefined;
@@ -230,6 +285,10 @@ export default function App() {
           if (b.id !== blockId) return b;
           const resolved = typeof updates === 'function' ? updates(b) : updates;
           if (!resolved || Object.keys(resolved).length === 0) return b;
+          const hasDiff = (Object.keys(resolved) as Array<keyof DocumentBlock>).some(
+            (key) => b[key] !== resolved[key]
+          );
+          if (!hasDiff) return b;
           changed = true;
           return { ...b, ...resolved };
         }),
@@ -259,29 +318,31 @@ export default function App() {
   };
 
   const handleConfirmClearSheet = () => {
-    updateDoc((prev) => {
-      const newPages = prev.pages.map((p, idx) => {
-        if (idx === 0) {
-          return {
-            ...p,
-            blocks: [
-              {
-                id: `blk_${Date.now()}`,
-                type: 'paragraph' as BlockType,
-                content: '',
-                fontFamily: prev.defaultFontFamily,
-                fontSize: prev.defaultFontSize,
-                color: prev.primaryColor,
-                textAlign: 'left' as const,
-              },
-            ],
-          };
-        }
-        return p;
-      });
-      return { ...prev, pages: newPages };
-    });
-    setActiveBlockId(null);
+    const firstPageId = doc.pages[0]?.id || `page_${Date.now()}`;
+    const freshBlockId = `blk_${Date.now()}`;
+    updateDoc((prev) => ({
+      ...prev,
+      pages: [
+        {
+          id: firstPageId,
+          pageNumber: 1,
+          isAutoPage: false,
+          blocks: [
+            {
+              id: freshBlockId,
+              type: 'paragraph' as BlockType,
+              content: '',
+              fontFamily: prev.defaultFontFamily,
+              fontSize: prev.defaultFontSize,
+              color: prev.primaryColor,
+              textAlign: 'left' as const,
+            },
+          ],
+        },
+      ],
+    }));
+    setActivePageId(firstPageId);
+    setActiveBlockId(freshBlockId);
   };
 
   // Block reorder
@@ -1080,6 +1141,19 @@ export default function App() {
 
   // PDF Export Handlers
   const handlePrintPdf = () => {
+    if (doc.autoPaginate !== false) {
+      const checked = paginateDocumentWithDom(doc);
+      if (checked.changed) {
+        setDoc(checked.doc);
+        setPageFillMap(checked.pageFillMap);
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            printDocumentDirectly(checked.doc.paperFormat);
+          });
+        });
+        return;
+      }
+    }
     printDocumentDirectly(doc.paperFormat);
   };
 
@@ -1088,21 +1162,34 @@ export default function App() {
     setExportStage('Inizializzazione...');
     setExportErrorMessage(null);
     try {
-      const pageElementIds = doc.pages.map((p) => `cjk_page_${p.id}`);
-      const cleanTitle = (doc.title || 'documento_cjk')
+      let docForExport = doc;
+      if (doc.autoPaginate !== false) {
+        const checked = paginateDocumentWithDom(doc);
+        if (checked.changed) {
+          docForExport = checked.doc;
+          setDoc(checked.doc);
+          setPageFillMap(checked.pageFillMap);
+          await new Promise<void>((resolve) => {
+            requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+          });
+        }
+      }
+
+      const pageElementIds = docForExport.pages.map((p) => `cjk_page_${p.id}`);
+      const cleanTitle = (docForExport.title || 'documento_cjk')
         .replace(/[^a-zA-Z0-9\u4e00-\u9fa5\uac00-\ud7af_-]/g, '_')
         .slice(0, 30);
 
-      const paperBgColor = getPaperBaseColorHex(doc.paperStyle);
+      const paperBgColor = getPaperBaseColorHex(docForExport.paperStyle);
 
       const result = await exportDocumentToPdf(pageElementIds, {
         filename: `${cleanTitle}.pdf`,
-        format: doc.paperFormat,
-        paperStyle: doc.paperStyle,
+        format: docForExport.paperFormat,
+        paperStyle: docForExport.paperStyle,
         paperBgColor,
-        gridOpacity: doc.gridOpacity ?? 0.55,
-        writingMode: doc.writingMode,
-        marginMm: doc.marginMm,
+        gridOpacity: docForExport.gridOpacity ?? 0.55,
+        writingMode: docForExport.writingMode,
+        marginMm: docForExport.marginMm,
         onProgress: (_, stage) => setExportStage(stage),
       });
 
@@ -1111,8 +1198,8 @@ export default function App() {
         filename: result.filename,
         blobUrl: result.blobUrl,
         fileSizeKb,
-        format: doc.paperFormat,
-        pagesCount: doc.pages.length,
+        format: docForExport.paperFormat,
+        pagesCount: docForExport.pages.length,
       });
     } catch (err: unknown) {
       console.error('Errore esportazione PDF:', err);
@@ -1248,6 +1335,10 @@ export default function App() {
           document={doc}
           activeBlockId={activeBlockId}
           activePageId={activePageId}
+          pageFillMap={pageFillMap}
+          onToggleAutoPaginate={() =>
+            updateDoc((p) => ({ ...p, autoPaginate: p.autoPaginate === false }))
+          }
           onSelectBlock={(id, pageId) => {
             setActiveBlockId(id);
             if (pageId) setActivePageId(pageId);
@@ -1308,6 +1399,8 @@ export default function App() {
         onHeaderTextChange={(text) => updateDoc((p) => ({ ...p, headerText: text }))}
         onFooterTextChange={(text) => updateDoc((p) => ({ ...p, footerText: text }))}
         onTogglePageNumbers={(show) => updateDoc((p) => ({ ...p, showPageNumbers: show }))}
+        onToggleAutoPaginate={(enabled) => updateDoc((p) => ({ ...p, autoPaginate: enabled }))}
+        onRepaginateNow={() => runPaginationPass(true)}
         activeBlockId={activeBlockId}
         showMarginGuides={showMarginGuides}
         onToggleMarginGuides={setShowMarginGuides}

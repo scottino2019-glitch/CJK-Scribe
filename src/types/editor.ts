@@ -105,6 +105,7 @@ export type ListNumberingType =
 export interface ListBlockData {
   style: ListNumberingType;
   items: ListItemData[];
+  startIndex?: number;
 }
 
 export interface SealData {
@@ -148,12 +149,14 @@ export interface DocumentBlock {
   seals?: SealData[];
   dividerStyle?: 'single' | 'double' | 'cloud' | 'dotted';
   imageData?: ImageData;
+  flowGroupId?: string;
 }
 
 export interface DocumentPage {
   id: string;
   pageNumber: number;
   blocks: DocumentBlock[];
+  isAutoPage?: boolean;
 }
 
 export interface CJKDocument {
@@ -174,6 +177,7 @@ export interface CJKDocument {
   marginMm: number; // 15, 20, 25
   gridOpacity?: number; // 0.1 to 1.0 (opacity of manuscript lines/grid)
   autoGridAlign?: boolean; // true = auto snap to grid; false = free manual spacing
+  autoPaginate?: boolean; // true = auto page break when page limit is reached (default true)
   showPageNumbers: boolean;
   headerText?: string;
   footerText?: string;

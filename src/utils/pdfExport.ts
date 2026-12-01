@@ -1052,7 +1052,7 @@ export async function exportDocumentToPdf(
             clonedPage.style.width = `${spec.widthPx}px`;
             clonedPage.style.maxWidth = `${spec.widthPx}px`;
             clonedPage.style.minWidth = `${spec.widthPx}px`;
-            clonedPage.style.height = 'auto';
+            clonedPage.style.height = `${spec.heightPx}px`;
             clonedPage.style.minHeight = `${spec.heightPx}px`;
             clonedPage.style.maxHeight = 'none';
             clonedPage.style.boxSizing = 'border-box';
@@ -1060,42 +1060,49 @@ export async function exportDocumentToPdf(
             clonedPage.style.backgroundColor = 'transparent';
             clonedPage.style.padding = `${marginPx}px`;
 
-            // Smart horizontal pagination so blocks/list items don't get cut mid-line across PDF pages
-            if (!isVerticalPage && clonedPage.scrollHeight > spec.heightPx + 16) {
-              const usableHeight = spec.heightPx - marginPx * 2;
-              if (usableHeight > 100) {
-                const pushIfStraddling = (node: HTMLElement) => {
-                  const pageRect = clonedPage.getBoundingClientRect();
-                  const rect = node.getBoundingClientRect();
-                  if (rect.height <= 0 || rect.height > usableHeight) return;
-                  const relTop = rect.top - pageRect.top;
-                  const relBottom = rect.bottom - pageRect.top;
-                  const startPage = Math.floor(relTop / spec.heightPx);
-                  const pageBottomLimit =
-                    (startPage + 1) * spec.heightPx - Math.min(marginPx, 24);
-                  if (relBottom > pageBottomLimit) {
-                    const nextStart = (startPage + 1) * spec.heightPx + marginPx;
-                    const shift = Math.ceil(nextStart - relTop);
-                    if (shift > 0 && shift < spec.heightPx) {
-                      const curMt = parseFloat(window.getComputedStyle(node).marginTop) || 0;
-                      node.style.marginTop = `${curMt + shift}px`;
+            if (clonedPage.scrollHeight <= spec.heightPx + 24) {
+              clonedPage.style.height = `${spec.heightPx}px`;
+              clonedPage.style.maxHeight = `${spec.heightPx}px`;
+              clonedPage.style.overflow = 'hidden';
+            } else {
+              clonedPage.style.height = 'auto';
+              // Smart horizontal pagination fallback when auto-pagination is disabled or a single huge block overflows
+              if (!isVerticalPage) {
+                const usableHeight = spec.heightPx - marginPx * 2;
+                if (usableHeight > 100) {
+                  const pushIfStraddling = (node: HTMLElement) => {
+                    const pageRect = clonedPage.getBoundingClientRect();
+                    const rect = node.getBoundingClientRect();
+                    if (rect.height <= 0 || rect.height > usableHeight) return;
+                    const relTop = rect.top - pageRect.top;
+                    const relBottom = rect.bottom - pageRect.top;
+                    const startPage = Math.floor(relTop / spec.heightPx);
+                    const pageBottomLimit =
+                      (startPage + 1) * spec.heightPx - Math.min(marginPx, 24);
+                    if (relBottom > pageBottomLimit) {
+                      const nextStart = (startPage + 1) * spec.heightPx + marginPx;
+                      const shift = Math.ceil(nextStart - relTop);
+                      if (shift > 0 && shift < spec.heightPx) {
+                        const curMt = parseFloat(window.getComputedStyle(node).marginTop) || 0;
+                        node.style.marginTop = `${curMt + shift}px`;
+                      }
                     }
-                  }
-                };
+                  };
 
-                const printBlocks = Array.from(
-                  clonedPage.querySelectorAll('[data-print-block="true"]')
-                ) as HTMLElement[];
-                for (const pb of printBlocks) {
-                  const r = pb.getBoundingClientRect();
-                  if (r.height <= usableHeight) {
-                    pushIfStraddling(pb);
-                  } else {
-                    const items = Array.from(
-                      pb.querySelectorAll('[data-print-list-item="true"]')
-                    ) as HTMLElement[];
-                    for (const it of items) {
-                      pushIfStraddling(it);
+                  const printBlocks = Array.from(
+                    clonedPage.querySelectorAll('[data-print-block="true"]')
+                  ) as HTMLElement[];
+                  for (const pb of printBlocks) {
+                    const r = pb.getBoundingClientRect();
+                    if (r.height <= usableHeight) {
+                      pushIfStraddling(pb);
+                    } else {
+                      const items = Array.from(
+                        pb.querySelectorAll('[data-print-list-item="true"]')
+                      ) as HTMLElement[];
+                      for (const it of items) {
+                        pushIfStraddling(it);
+                      }
                     }
                   }
                 }
@@ -1113,7 +1120,7 @@ export async function exportDocumentToPdf(
       // Composite crisp vector paper tint + grid/border behind the transparent html2canvas foreground
       const scaleFactor = canvas.width / spec.widthPx;
       const sliceHeightPx = Math.round(canvas.width * (pageHeight / pageWidth));
-      const smallOverflowTolerancePx = Math.round(18 * scaleFactor);
+      const smallOverflowTolerancePx = Math.round(24 * scaleFactor);
 
       const renderCompositeSlice = (
         sy: number,

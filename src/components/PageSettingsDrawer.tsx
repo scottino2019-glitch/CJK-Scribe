@@ -26,6 +26,8 @@ interface PageSettingsDrawerProps {
   onHeaderTextChange: (text: string) => void;
   onFooterTextChange: (text: string) => void;
   onTogglePageNumbers: (show: boolean) => void;
+  onToggleAutoPaginate?: (enabled: boolean) => void;
+  onRepaginateNow?: () => void;
   activeBlockId: string | null;
   showMarginGuides: boolean;
   onToggleMarginGuides: (show: boolean) => void;
@@ -70,6 +72,8 @@ export const PageSettingsDrawer: React.FC<PageSettingsDrawerProps> = ({
   onHeaderTextChange,
   onFooterTextChange,
   onTogglePageNumbers,
+  onToggleAutoPaginate,
+  onRepaginateNow,
   showMarginGuides,
   onToggleMarginGuides,
   activeBlockId,
@@ -490,6 +494,39 @@ export const PageSettingsDrawer: React.FC<PageSettingsDrawerProps> = ({
               <span>Mostra numerazione pagina (Pagina 1, 2...)</span>
             </label>
           </section>
+
+          {/* 7. Impaginazione & Cambio Pagina Automatico */}
+          {onToggleAutoPaginate && (
+            <section className="bg-amber-50/70 p-3.5 rounded-xl border border-amber-200 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <h4 className="font-bold text-amber-950">📄 Cambio Pagina Automatico</h4>
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-100 text-amber-900">
+                  {doc.autoPaginate !== false ? 'ATTIVO' : 'MANUALE'}
+                </span>
+              </div>
+              <p className="text-[11px] text-stone-600 leading-relaxed">
+                Conteggia i caratteri e lo spazio reale del foglio, dividendo automaticamente testo, sillabe/parole, annotazioni Ruby ed elenchi alla pagina successiva appena si raggiunge il limite.
+              </p>
+              <label className="flex items-center gap-2 cursor-pointer text-[11px] text-stone-800 font-medium">
+                <input
+                  type="checkbox"
+                  checked={doc.autoPaginate !== false}
+                  onChange={(e) => onToggleAutoPaginate(e.target.checked)}
+                  className="rounded text-amber-800 focus:ring-amber-700 w-3.5 h-3.5"
+                />
+                <span>Cambio pagina e sillabazione automatica al limite del foglio</span>
+              </label>
+              {onRepaginateNow && (
+                <button
+                  type="button"
+                  onClick={onRepaginateNow}
+                  className="w-full py-1.5 px-3 bg-white hover:bg-amber-100 text-amber-950 border border-amber-300 rounded-lg font-bold text-xs transition-colors shadow-2xs"
+                >
+                  Ricalcola & Impagina Ora
+                </button>
+              )}
+            </section>
+          )}
         </div>
 
         {/* Footer */}

@@ -116,9 +116,11 @@ export const EditableBlock: React.FC<EditableBlockProps> = ({
       }}
       onCompositionStart={() => {
         isComposingRef.current = true;
+        elRef.current?.setAttribute('data-composing', 'true');
       }}
       onCompositionEnd={(e: React.CompositionEvent<HTMLElement>) => {
         isComposingRef.current = false;
+        elRef.current?.removeAttribute('data-composing');
         const html = e.currentTarget.innerHTML;
         lastSyncedContentRef.current = html;
         onChange(html);
@@ -126,6 +128,7 @@ export const EditableBlock: React.FC<EditableBlockProps> = ({
       }}
       onBlur={(e: React.FocusEvent<HTMLElement>) => {
         isComposingRef.current = false;
+        elRef.current?.removeAttribute('data-composing');
         const html = e.currentTarget.innerHTML;
         lastSyncedContentRef.current = html;
         onBlur(html);
